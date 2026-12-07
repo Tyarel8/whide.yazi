@@ -8,27 +8,42 @@ local function to_path(u)
     return tostring(u)
 end
 
--- function to get paths of selected elements or the hovered element
-local get_paths = ya.sync(function()
-    local paths = {}
+-- function to get selected/hovered items (path + hidden state)
+local get_items = ya.sync(function()
+    local items = {}
     -- get selected files
     for k, v in pairs(cx.active.selected) do
         local u = (type(v) == "userdata" or type(v) == "table" or type(v) == "string") and v or k
-        paths[#paths + 1] = to_path(u)
+        local hidden = nil
+        local ok, cha = pcall(function()
+            return u.cha
+        end)
+        if ok and cha and cha.is_hidden ~= nil then
+            hidden = cha.is_hidden
+        end
+        items[#items + 1] = { path = to_path(u), hidden = hidden }
     end
     -- if no files are selected, get hovered file
-    if #paths == 0 then
-        if cx.active.current.hovered then
-            paths[1] = tostring(cx.active.current.hovered.url)
+    if #items == 0 then
+        local h = cx.active.current.hovered
+        if h then
+            local hidden = nil
+            local ok, cha = pcall(function()
+                return h.cha
+            end)
+            if ok and cha and cha.is_hidden ~= nil then
+                hidden = cha.is_hidden
+            end
+            items[1] = { path = to_path(h), hidden = hidden }
         else
             ya.err("no selected or hovered paths")
         end
     end
 
-    return paths
+    return items
 end)
 
-local function is_hidden(file_path)
+local function is_hidden_by_attrib(file_path)
     local res, err = Command("attrib"):arg(file_path):stdout(Command.PIPED):output()
 
     if err then
@@ -37,13 +52,7 @@ local function is_hidden(file_path)
     end
 
     local out = res.stdout
-
-    -- Check if the output contains the 'H' attribute
-    if out:match("%sH%s") then
-        return true
-    else
-        return false
-    end
+    return out:match("%sH%s") ~= nil
 end
 
 return {
@@ -70,25 +79,31 @@ return {
             return
         end
 
-        local items = get_paths()
+        local items = get_items()
         local refre = false
 
         for _, it in ipairs(items) do
             local cmd_arg = base_arg
             if cmd_arg == "" then
-                if is_hidden(it) then
-                    cmd_arg = "-h"
+                local hidden = it.hidden
+                if hidden == nil then
+                    hidden = is_hidden_by_attrib(it.path)
+                end
+                if hidden ~= nil then
+                    cmd_arg = hidden and "-h" or "+h"
                 else
-                    cmd_arg = "+h"
+                    ya.err("whide: could not determine hidden state: " .. it.path)
                 end
             end
 
-            local _, err = Command("attrib"):arg(cmd_arg):arg(it):output()
-            if err ~= nil then
-                ya.err("whide: command error")
-            end
-            if cmd_arg == "+h" then
-                refre = true
+            if cmd_arg ~= "" then
+                local _, err = Command("attrib"):arg(cmd_arg):arg(it.path):output()
+                if err ~= nil then
+                    ya.err("whide: command error")
+                end
+                if cmd_arg == "+h" then
+                    refre = true
+                end
             end
         end
 
