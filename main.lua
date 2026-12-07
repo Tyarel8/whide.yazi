@@ -1,9 +1,20 @@
+local function to_path(u)
+    local ok, url = pcall(function()
+        return u.url
+    end)
+    if ok and url ~= nil then
+        return tostring(url)
+    end
+    return tostring(u)
+end
+
 -- function to get paths of selected elements or the hovered element
 local get_paths = ya.sync(function()
     local paths = {}
     -- get selected files
-    for _, u in pairs(cx.active.selected) do
-        paths[#paths + 1] = tostring(u)
+    for k, v in pairs(cx.active.selected) do
+        local u = (type(v) == "userdata" or type(v) == "table" or type(v) == "string") and v or k
+        paths[#paths + 1] = to_path(u)
     end
     -- if no files are selected, get hovered file
     if #paths == 0 then
@@ -48,12 +59,12 @@ return {
         end
 
         local mode = job.args[1]
-        local cmd_arg = ""
+        local base_arg = ""
 
         if mode == "hide" then
-            cmd_arg = "+h"
+            base_arg = "+h"
         elseif mode == "unhide" then
-            cmd_arg = "-h"
+            base_arg = "-h"
         elseif mode ~= "toggle" then
             ya.err("whide: no valid arg: " .. (mode or ""))
             return
@@ -63,6 +74,7 @@ return {
         local refre = false
 
         for _, it in ipairs(items) do
+            local cmd_arg = base_arg
             if cmd_arg == "" then
                 if is_hidden(it) then
                     cmd_arg = "-h"
